@@ -1,9 +1,13 @@
-import { opencodeJson } from '../fileModels/opencode.json'
+import { opencodeJson, opencodeJsonSubpath } from '../fileModels/opencode.json'
 import { storeJson } from '../fileModels/store.json'
 import { i18n } from '../i18n'
 import { localBackendIds } from '../localModels'
 import { sdk } from '../sdk'
-import { openAiCompatiblePackage, providerKeyEnvVar } from '../utils'
+import {
+  giveToRunUser,
+  openAiCompatiblePackage,
+  providerKeyEnvVar,
+} from '../utils'
 
 const { InputSpec, List, Value } = sdk
 
@@ -292,6 +296,8 @@ export const configureProviders = sdk.Action.withInput(
         model,
       }
     })
+
+    await giveToRunUser(opencodeJsonSubpath)
 
     return {
       version: '1',

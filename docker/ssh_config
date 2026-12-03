@@ -1,0 +1,2 @@
+# The agent cannot answer a first-connection host key prompt.
+StrictHostKeyChecking accept-new
