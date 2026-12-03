@@ -61,6 +61,21 @@ const dict = {
   'The model services installed on this server. Checking one connects it; unchecking it disconnects it.': 48,
   'Saved. OpenCode restarts, and the connected services’ models appear in its model list once each service is running.': 49,
   'Provider ID "${id}" is already configured in opencode.json. Rename or remove it before connecting this local service.': 50,
+  // actions/installSystemPackages.ts, actions/setUpGit.ts
+  'Install System Packages': 51,
+  'Choose Debian packages OpenCode needs that user-level tools cannot install, such as libpq-dev or ffmpeg. They are installed each time the service starts.': 52,
+  Packages: 53,
+  'Debian package names, one per entry. Remove an entry to stop installing it.': 54,
+  'A Debian package name: lowercase letters, digits, and + . -': 55,
+  'These packages cannot be installed: ${error}': 56,
+  'Saved. OpenCode restarts and installs the packages before it starts; while any are listed, starting needs an internet connection.': 57,
+  'Set Up Git': 58,
+  'Set the name and email on OpenCode’s commits, and get the SSH key to add to GitHub, Forgejo, or another git host so OpenCode can push.': 59,
+  'The author name on commits OpenCode makes.': 60,
+  Email: 61,
+  'The author email on commits OpenCode makes.': 62,
+  'Git Is Set Up': 63,
+  'Add this public key to your account on your git host — on GitHub, Settings → SSH and GPG keys — then clone with the SSH address (git@…).': 64,
 } as const
 
 /**

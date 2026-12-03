@@ -8,15 +8,19 @@ bare clone with no workspace, the full guide is at <https://docs.start9.com/pack
 
 ## This package
 
-- **Keep `git`, `bash`, and `openssh-client` in the Dockerfile.** The upstream Alpine
-  image ships none of them, and OpenCode's repository and terminal features break
-  silently without them.
+- **Keep the image on a glibc base with OpenCode's glibc release binary.** The agent
+  installs prebuilt wheels, Node modules and toolchains that assume glibc; upstream's
+  Alpine image breaks them.
+- **Run OpenCode as the image's `opencode` user (uid 1000, `runUid` in `utils.ts`).**
+  Anything the package writes into `main` from the JS side must go through
+  `giveToRunUser`, or OpenCode loses write access to it.
 - **Deliver the password and provider API keys only through the environment.** OpenCode
   reads the password from `OPENCODE_PASSWORD` and each provider key from
   `OPENCODE_KEY_<ID>`; don't write either into a config file.
-- **Keep `main` mounted over the whole of `/root`.** OpenCode spreads its state across
-  `~/.local`, `~/.config` and `~/.cache`, and users keep projects under `~`; a narrower
-  mount drops data from restarts and backups.
+- **Keep `main` mounted over the whole of `/home/opencode`, and keep `/root` a symlink
+  to it.** OpenCode spreads its state across `~/.local`, `~/.config` and `~/.cache`,
+  user-level tools install under `~`, and sessions from releases before 2.4.1:3 record
+  `/root/...` paths.
 - **The Configure Model Providers action owns only the providers it writes.** They are
   the `opencode.json` entries carrying `package: @opencode/ai/providers/openai-compatible`;
   rebuild those from the form, and leave every other entry — and a `model` that names

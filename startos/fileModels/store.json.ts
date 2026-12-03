@@ -8,6 +8,8 @@ const shape = z.looseObject({
   providerKeys: z.record(z.string(), z.unknown()).optional().catch(undefined),
   // The local-model backends Connect Local Models connected, by package id.
   localBackends: z.array(z.string()).optional().catch(undefined),
+  // Debian packages the Install System Packages action installs on every start.
+  systemPackages: z.array(z.string()).optional().catch(undefined),
 })
 
 export const storeJson = FileHelper.json(

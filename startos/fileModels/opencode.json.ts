@@ -9,9 +9,11 @@ const shape = z.looseObject({
   providers: z.record(z.string(), z.unknown()).optional().catch(undefined),
 })
 
+export const opencodeJsonSubpath = '.config/opencode/opencode.json'
+
 // OpenCode accepts comments and trailing commas in `opencode.json`.
 export const opencodeJson = FileHelper.raw(
-  { base: sdk.volumes.main, subpath: '.config/opencode/opencode.json' },
+  { base: sdk.volumes.main, subpath: opencodeJsonSubpath },
   (config: OpencodeConfig) => JSON.stringify(config, null, 2),
   (text) => {
     const errors: ParseError[] = []

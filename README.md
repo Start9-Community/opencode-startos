@@ -35,18 +35,54 @@ network instead of a terminal on the same machine.
 
 ## Image and Container Runtime
 
-The package builds a thin image on top of the upstream OpenCode image
-(`ghcr.io/anomalyco/opencode`), pinned in the package's `Dockerfile` by release
-tag and manifest-list digest. The upstream image is a slim Alpine base that ships
-neither `git` nor `bash`, and OpenCode shells out to `git` for repositories, diffs, and
-worktrees and to a shell for its terminal tool — so the package Dockerfile adds
-`git`, `bash`, and `openssh-client` (for `ssh` git remotes). Architectures are
-`x86_64` and `aarch64`, matching the architectures upstream publishes.
+The package builds its own image (`./Dockerfile`) rather than wrapping upstream's
+Alpine image: a pinned `debian:trixie-slim` base, OpenCode's official glibc
+release binary for the target architecture (downloaded from the upstream GitHub
+release and checked against a pinned SHA-256), and a general development toolset
+the agent can use out of the box:
 
-One subcontainer, `opencode-sub`, runs the server. The image's entrypoint is the
-`opencode` binary itself; the package overrides only the command, to
-`serve --hostname 0.0.0.0 --port 4096`. The container runs as `root` with
-`HOME=/root`.
+- `git`, `git-lfs`, `openssh-client`, `bash`, `curl`, `wget`, `jq`, `ripgrep`,
+  `less`, `file`, `zip`/`unzip`/`xz-utils`, `procps`
+- `build-essential` (gcc, g++, make)
+- `python3` with `pip`, `venv` and `pipx`, plus `uv`/`uvx`
+- `nodejs` and `npm` (Debian's Node 20)
+
+Debian rather than Alpine because most prebuilt binaries the agent fetches
+(Python wheels, Node native modules, toolchain installers) assume glibc.
+Architectures are `x86_64` and `aarch64`.
+
+One subcontainer, `opencode-sub`, runs everything. The image's entrypoint is the
+`opencode` binary; the package overrides only the command, to
+`serve --hostname 0.0.0.0 --port 4096`. The server runs as the unprivileged
+`opencode` user (uid 1000) with `HOME=/home/opencode` and working directory
+`/home/opencode/projects`, which is where the web app's folder picker opens and
+where new sessions start.
+
+The user cannot install system packages (`apt-get` fails) — a system install
+would vanish on the next restart anyway, because the container's root
+filesystem is rebuilt from the image every start. User-level installs land in the
+persistent home instead, and the image points each tool there:
+
+| Tool               | Installs into                      |
+| ------------------ | ---------------------------------- |
+| `npm install -g`   | `~/.local` (`NPM_CONFIG_PREFIX`)   |
+| `pip install`      | `~/.local` (user install fallback) |
+| `uv tool` / `pipx` | `~/.local/bin`                     |
+| rustup / cargo     | `~/.cargo`                         |
+| `go install`       | `~/go`                             |
+
+Each `bin` directory is on `PATH`, including in login shells
+(`/etc/profile.d/opencode.sh`). Debian packages that have to be installed
+system-wide go through the **Install System Packages** action, which installs
+them as root before OpenCode starts.
+
+`/root` is a symlink to `/home/opencode`. Releases up to 2.4.1:2 ran OpenCode as
+root with this volume mounted at `/root`, and the symlink keeps the absolute
+paths those releases' sessions and projects recorded working.
+
+SSH is configured with `StrictHostKeyChecking accept-new`: the first connection
+to a git host records its key in `~/.ssh/known_hosts` without a prompt the agent
+could not answer, and a later key change is still refused.
 
 ## Volume and Data Layout
 
@@ -54,12 +90,14 @@ The package declares three volumes.
 
 | Volume    | Mount point                                                                  | Contents                                                                                                                                                                                     |
 | --------- | ---------------------------------------------------------------------------- | -------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------- |
-| `main`    | `/root` (read-write)                                                         | The container's entire home: sessions, credentials, repositories, projects, and OpenCode's own config, state, and cache.                                                                     |
+| `main`    | `/home/opencode` (read-write)                                                | The container's entire home: sessions, credentials, repositories, projects, and OpenCode's own config, state, and cache.                                                                     |
 | `startos` | `/etc/opencode-trust` (read-only, `provider-trust/` only, while a CA is set) | StartOS-side state: `store.json`, holding the generated login password, the configured providers' API keys and the connected local-model services, and the optional `provider-trust/ca.pem`. |
 | `mounts`  | not mounted                                                                  | The read-only `public` volumes of connected vLLM and llama.cpp services, where the package reads each one's API key and served model. Not backed up.                                         |
 
-`main` is mounted over the image's home directory, so everything OpenCode writes
-under `/root` persists across restarts and updates:
+`main` is mounted over the `opencode` user's home directory, so everything
+OpenCode writes under `/home/opencode` persists across restarts and updates:
+
+- `~/projects/` — the default folder for projects; created on every start if missing.
 
 - `~/.local/share/opencode/` — the sessions database (`opencode.db`) plus its `-shm`/`-wal` files, `log/`, and `repos/`.
 - `~/.config/opencode/` — OpenCode's global configuration.
@@ -77,18 +115,20 @@ server cannot read `store.json` — it receives the login password as
 
 The package owns three file models.
 
-| File                                  | Format | Keys                                             | Seeded by                                | Rewritten by                   |
-| ------------------------------------- | ------ | ------------------------------------------------ | ---------------------------------------- | ------------------------------ |
-| `startos/store.json`                  | JSON   | `adminPassword`, `providerKeys`, `localBackends` | the **Set Admin Password** action        | the three actions, on each run |
-| `main/.config/opencode/opencode.json` | JSONC  | `$schema`, `providers`, `model`                  | the **Configure Model Providers** action | the same action, on each run   |
-| `startos/provider-trust/ca.pem`       | PEM    | —                                                | the **Configure Provider CA** action     | the same action, on each run   |
+| File                                  | Format | Keys                                                               | Seeded by                                | Rewritten by                  |
+| ------------------------------------- | ------ | ------------------------------------------------------------------ | ---------------------------------------- | ----------------------------- |
+| `startos/store.json`                  | JSON   | `adminPassword`, `providerKeys`, `localBackends`, `systemPackages` | the **Set Admin Password** action        | the four actions, on each run |
+| `main/.config/opencode/opencode.json` | JSONC  | `$schema`, `providers`, `model`                                    | the **Configure Model Providers** action | the same action, on each run  |
+| `startos/provider-trust/ca.pem`       | PEM    | —                                                                  | the **Configure Provider CA** action     | the same action, on each run  |
 
 `adminPassword` is stored in clear text because the server reads it verbatim
 from `OPENCODE_PASSWORD` and cannot be given a hash. There is no default: it is
 absent until the user runs the action, which is what the [task](#tasks) waits
 for. `providerKeys` maps a configured provider's id to its API key, and has no
 default either. `localBackends` lists the package ids Connect Local Models
-connected. The PEM file is optional and holds one public CA certificate.
+connected. `systemPackages` lists the Debian packages Install System Packages
+installs on every start. The PEM file is optional and holds one public CA
+certificate.
 
 Both JSON schemas are permissive (`z.looseObject`, every key optional), and the
 package writes each file only from an action — never at startup, and never to
@@ -104,7 +144,9 @@ normalize or repair it. A hand edit therefore survives:
 reads it from. The package models it so the Configure Model Providers action can
 write provider entries; it is not generated, replaced, or seeded otherwise.
 Comments and trailing commas are accepted, but saving reserializes the file as
-JSON without its comments or formatting.
+JSON without its comments or formatting. After writing it, the action hands the
+file and its directories to the `opencode` user, so OpenCode can keep writing
+there.
 
 ## Dependencies
 
@@ -168,9 +210,23 @@ adds an OpenAI-compatible endpoint the web app's own catalog has no entry for,
 and **Connect Local Models** connects the Ollama, vLLM or llama.cpp service on
 the same server. The package adds no files OpenCode did not already expect of it.
 
+Every start then runs, in order:
+
+1. Container init hands the `main` volume's root to the `opencode` user (a fresh
+   volume is created owned by root).
+2. Two oneshots on the shared subcontainer: `projects-dir` creates
+   `~/projects` as `opencode` if it is missing, and `system-packages` runs
+   `apt-get update` and `apt-get install` as root for the packages
+   **Install System Packages** saved (it does nothing when the list is empty).
+3. The `opencode` daemon, as the `opencode` user, once both oneshots succeed.
+
+Updating from 2.4.1:2 or earlier, and restoring a backup taken on one, runs a
+one-time migration that `chown -R`s the whole `main` volume to `opencode`;
+those releases wrote it as root.
+
 ## Actions
 
-Four user-facing actions. The OS carries each one's id, name, description,
+Six user-facing actions. The OS carries each one's id, name, description,
 warning, and status gating; what follows is what the metadata cannot express.
 
 ### `set-admin-password` — Set Admin Password
@@ -251,6 +307,37 @@ warning, and status gating; what follows is what the metadata cannot express.
   overlays same-id providers rather than replacing their models and settings.
 - **Outputs.** None.
 
+### `set-up-git` — Set Up Git
+
+- **When to run it.** Before OpenCode commits or pushes, and again to change the
+  commit author.
+- **What it changes.** `git config --global user.name` and `user.email` in
+  `~/.gitconfig`, and, only if `~/.ssh/id_ed25519` does not exist, a new
+  passphrase-less ed25519 key pair there. Runs as `opencode` in a temporary
+  subcontainer with `main` mounted; the service does not restart.
+- **Cost.** Seconds.
+- **Repeat safety.** Repeatable. The form is prefilled from the current git
+  config; an existing key is never replaced.
+- **Outputs.** The public key, to add to the user's account on their git host.
+
+### `install-system-packages` — Install System Packages
+
+- **When to run it.** When a project needs a Debian package the image lacks and
+  user-level tools cannot provide — a `-dev` library, `ffmpeg`, a database
+  client.
+- **What it changes.** `systemPackages` in `startos/store.json`, which restarts
+  the service; the `system-packages` oneshot then installs them on this and every
+  later start. Before saving, the action resolves the list with
+  `apt-get install --simulate` in a temporary subcontainer and rejects it with
+  apt's error if a package does not exist.
+- **Cost.** A restart, and every start takes as long as `apt-get update` plus the
+  install. While the list is non-empty, starting needs internet access; if apt
+  fails, the oneshot fails and OpenCode does not start.
+- **Repeat safety.** Repeatable. The form is prefilled with the saved list, and
+  the saved list replaces the previous one. Removing a package stops installing
+  it from the next start.
+- **Outputs.** None.
+
 The provider ids `ollama`, `vllm` and `llama-cpp` are reserved for these
 services, so **Configure Model Providers** refuses them.
 
@@ -281,7 +368,9 @@ period that is normal startup; the probe only reports a hard failure once the
 server has had time to bind. A persistent failure after startup means the daemon
 exited — read the service logs, where OpenCode prints its startup error, and
 confirm the container's data volume is writable before concluding the process is
-at fault.
+at fault. If the daemon never starts at all, check the `system-packages` oneshot
+in the logs: an apt failure (no network, a package removed from Debian) stops
+the start there; empty the list with **Install System Packages** to recover.
 
 ## Backups and Restore
 
@@ -295,6 +384,7 @@ therefore reconstructs each volume by its files, not by replaying anything.
 holds connected services' `public` volumes, mounted afresh at every start:
 
 - `main` restores every session, provider credential, cloned repository, project,
+  git identity and SSH key, user-level tool install,
   and OpenCode setting.
 - `startos` restores the generated login password, the connected local-model
   services, and the provider CA, so a restored instance is usable with the
@@ -314,12 +404,15 @@ its models are absent.
    link or QR code.
 3. **OpenCode's self-updater is disabled** in the container. The server is updated
    by updating the StartOS package, not from inside the app.
-4. **The container runs as `root`.** The upstream image does, and the package does
-   not change its user.
-5. **A custom vLLM model needs tool calling enabled.** OpenCode calls vLLM's
+4. **The image is the package's own Debian build, not upstream's Alpine image.**
+   It runs upstream's released glibc binary unchanged; see
+   [Image and Container Runtime](#image-and-container-runtime).
+5. **OpenCode runs as an unprivileged user.** The agent cannot install system
+   packages itself; use **Install System Packages** for those.
+6. **A custom vLLM model needs tool calling enabled.** OpenCode calls vLLM's
    model with tools on; a model served without `--enable-auto-tool-choice` and a
    `--tool-call-parser` rejects those requests. vLLM's presets all set both.
-6. **The service opens its own outbound connections** — to model providers and to
+7. **The service opens its own outbound connections** — to model providers and to
    git repositories it clones or fetches. Those are made from the server's
    outbound route, independently of whichever address the web interface is
    published on.
@@ -330,11 +423,13 @@ its models are absent.
 
 ```yaml
 package_id: opencode
-image: ghcr.io/anomalyco/opencode
+image: Dockerfile (debian:trixie-slim + OpenCode glibc release binary)
+run_user: opencode (uid 1000)
+working_dir: /home/opencode/projects
 architectures: [x86_64, aarch64]
 subcontainers: [opencode-sub]
 volumes:
-  main: /root
+  main: /home/opencode # /root symlinks here
   startos: /etc/opencode-trust # provider-trust/ only, read-only, while a CA is set
   mounts: unmounted
 file_models:
@@ -347,6 +442,12 @@ startos_managed_env_vars:
   - OPENCODE_KEY_<PROVIDER_ID>
   - NODE_EXTRA_CA_CERTS
   - OPENCODE_CONFIG_CONTENT
+image_env_vars:
+  - HOME=/home/opencode
+  - NPM_CONFIG_PREFIX=/home/opencode/.local
+  - PIP_BREAK_SYSTEM_PACKAGES=1
+  - UV_TOOL_BIN_DIR=/home/opencode/.local/bin
+oneshots: [projects-dir, system-packages]
 dependencies: [ollama, vllm, llama-cpp] # all optional
 interfaces:
   ui: { type: ui, port: 4096 }
@@ -355,6 +456,8 @@ actions:
   - configure-providers
   - configure-provider-ca
   - connect-local-models
+  - set-up-git
+  - install-system-packages
 tasks:
   - { action: set-admin-password, severity: critical }
 health_checks:
