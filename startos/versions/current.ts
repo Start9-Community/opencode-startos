@@ -1,6 +1,4 @@
 import { IMPOSSIBLE, VersionInfo } from '@start9labs/start-sdk'
-import { sdk } from '../sdk'
-import { homeDir, runUser } from '../utils'
 
 export const current = VersionInfo.of({
   version: '2.4.1:3',
@@ -17,25 +15,7 @@ export const current = VersionInfo.of({
       'OpenCode a désormais un emplacement pour votre travail et les outils pour le faire. Les nouvelles sessions démarrent dans un dossier de projets persistant, et Git, Python, Node.js et un compilateur C sont inclus ; les outils que l’agent installe avec npm, pip ou uv survivent désormais aux redémarrages. OpenCode s’exécute en tant qu’utilisateur sans privilèges, et la nouvelle action Installer des paquets système ajoute des paquets Debian qui restent installés. Configurer Git définit le nom et l’e-mail de vos commits et vous fournit une clé SSH pour votre hébergeur git. Connecter des modèles locaux utilise le service Ollama, vLLM ou llama.cpp de ce serveur. Les sessions et projets existants sont conservés.',
   },
   migrations: {
-    // Releases up to 2.4.1:2 ran OpenCode as root.
-    up: async ({ effects }) => {
-      await sdk.SubContainer.withTemp(
-        effects,
-        { imageId: 'opencode' },
-        sdk.Mounts.of().mountVolume({
-          volumeId: 'main',
-          subpath: null,
-          mountpoint: homeDir,
-          readonly: false,
-        }),
-        'chown-home',
-        (sub) =>
-          sub.execFail(['chown', '-R', `${runUser}:${runUser}`, homeDir], {
-            user: 'root',
-            timeout: null,
-          }),
-      )
-    },
+    up: async () => {},
     down: IMPOSSIBLE,
   },
 })

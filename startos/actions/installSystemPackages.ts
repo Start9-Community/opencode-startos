@@ -1,6 +1,7 @@
 import { storeJson } from '../fileModels/store.json'
 import { i18n } from '../i18n'
 import { sdk } from '../sdk'
+import { aptExec, aptInstallCommand } from '../utils'
 
 const { InputSpec, List, Value } = sdk
 
@@ -60,16 +61,10 @@ export const installSystemPackages = sdk.Action.withInput(
         null,
         'check-system-packages',
         async (sub) => {
-          const res = await sub.exec(
-            [
-              'sh',
-              '-c',
-              'apt-get update -qq && apt-get install -s -qq --no-install-recommends -- "$@" >/dev/null',
-              'sh',
-              ...packages,
-            ],
-            { user: 'root', timeout: 300_000 },
-          )
+          const res = await sub.exec(aptInstallCommand(packages, ['-s']), {
+            ...aptExec,
+            timeout: 300_000,
+          })
           if (res.exitCode !== 0) {
             throw new Error(
               i18n('These packages cannot be installed: ${error}', {

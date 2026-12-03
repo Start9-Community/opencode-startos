@@ -1,17 +1,10 @@
 import { i18n } from '../i18n'
 import { sdk } from '../sdk'
-import { homeDir, runUser } from '../utils'
+import { homeDir, homeMount, runUser } from '../utils'
 
 const { InputSpec, Value } = sdk
 
 const sshKey = `${homeDir}/.ssh/id_ed25519`
-
-const homeMount = sdk.Mounts.of().mountVolume({
-  volumeId: 'main',
-  subpath: null,
-  mountpoint: homeDir,
-  readonly: false,
-})
 
 export const setUpGit = sdk.Action.withInput(
   // id
@@ -82,21 +75,20 @@ export const setUpGit = sdk.Action.withInput(
           ['git', 'config', '--global', 'user.email', input.email],
           { user: runUser },
         )
-        await sub.execFail(
+        const result = await sub.execFail(
           [
-            'sh',
-            '-c',
-            'test -f "$1" || ssh-keygen -q -t ed25519 -N "" -C "$2" -f "$1"',
-            'sh',
+            '/bin/sh',
+            '-ec',
+            `if [ ! -f "$1" ]; then ssh-keygen -q -t ed25519 -N '' -C "$2" -f "$1"; fi
+             if [ -f "$1.pub" ]; then exec cat "$1.pub"; fi
+             exec ssh-keygen -y -P '' -f "$1"`,
+            'ssh-keygen',
             sshKey,
             input.email,
           ],
           { user: runUser },
         )
-        return String(
-          (await sub.execFail(['cat', `${sshKey}.pub`], { user: runUser }))
-            .stdout,
-        ).trim()
+        return String(result.stdout).trim()
       },
     )
 

@@ -1,5 +1,3 @@
-import * as fs from 'node:fs/promises'
-import * as path from 'node:path'
 import { sdk } from './sdk'
 
 export const uiPort = 4096
@@ -14,18 +12,33 @@ export const openAiCompatiblePackage =
 export const providerKeyEnvVar = (providerId: string) =>
   `OPENCODE_KEY_${providerId.toUpperCase().replace(/[^A-Z0-9]/g, '_')}`
 
-// The Dockerfile's `opencode` user.
 export const runUser = 'opencode'
-export const runUid = 1000
 export const homeDir = '/home/opencode'
 export const projectsDir = `${homeDir}/projects`
 
-/** Hands a `main` path, and each directory above it, to the run user. */
-export async function giveToRunUser(subpath: string) {
-  let current = sdk.volumes.main.path
-  await fs.lchown(current, runUid, runUid)
-  for (const part of subpath.split('/').filter(Boolean)) {
-    current = path.join(current, part)
-    await fs.lchown(current, runUid, runUid)
-  }
+/** Presents root-owned volume files to OpenCode without changing stored ownership. */
+export const homeMount = sdk.Mounts.of().mountVolume({
+  volumeId: 'main',
+  subpath: null,
+  mountpoint: homeDir,
+  readonly: false,
+  idmap: [{ fromId: 0, toId: 1000 }],
+})
+
+export const aptExec = {
+  user: 'root',
+  cwd: '/',
+  env: { DEBIAN_FRONTEND: 'noninteractive' },
+}
+
+export function aptInstallCommand(packages: string[], flags: string[] = []) {
+  return [
+    '/bin/sh',
+    '-ec',
+    'apt-get update -q && exec apt-get install -y --no-install-recommends --no-remove "$@"',
+    'apt-install',
+    ...flags,
+    '--',
+    ...packages,
+  ]
 }

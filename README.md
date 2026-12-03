@@ -51,12 +51,12 @@ Debian rather than Alpine because most prebuilt binaries the agent fetches
 (Python wheels, Node native modules, toolchain installers) assume glibc.
 Architectures are `x86_64` and `aarch64`.
 
-One subcontainer, `opencode-sub`, runs everything. The image's entrypoint is the
-`opencode` binary; the package overrides only the command, to
-`serve --hostname 0.0.0.0 --port 4096`. The server runs as the unprivileged
-`opencode` user (uid 1000) with `HOME=/home/opencode` and working directory
-`/home/opencode/projects`, which is where the web app's folder picker opens and
-where new sessions start.
+One subcontainer, `opencode-sub`, runs everything. The image's entrypoint sets
+up the user-level tool environment, then runs the `opencode` binary. The StartOS
+command is `serve --hostname 0.0.0.0 --port 4096`. The server runs as the
+unprivileged `opencode` user (uid 1000) with `HOME=/home/opencode` and working
+directory `/home/opencode/projects`, which is where the web app's folder picker
+opens and where new sessions start.
 
 The user cannot install system packages (`apt-get` fails) — a system install
 would vanish on the next restart anyway, because the container's root
@@ -74,11 +74,13 @@ persistent home instead, and the image points each tool there:
 Each `bin` directory is on `PATH`, including in login shells
 (`/etc/profile.d/opencode.sh`). Debian packages that have to be installed
 system-wide go through the **Install System Packages** action, which installs
-them as root before OpenCode starts.
+them as root before OpenCode starts. The installer does not inherit the
+user-level tool directories or run from the workspace.
 
 `/root` is a symlink to `/home/opencode`. Releases up to 2.4.1:2 ran OpenCode as
 root with this volume mounted at `/root`, and the symlink keeps the absolute
-paths those releases' sessions and projects recorded working.
+paths those releases recorded working. Privileged processes have a separate
+home at `/var/lib/opencode-root`.
 
 SSH is configured with `StrictHostKeyChecking accept-new`: the first connection
 to a git host records its key in `~/.ssh/known_hosts` without a prompt the agent
@@ -94,8 +96,11 @@ The package declares three volumes.
 | `startos` | `/etc/opencode-trust` (read-only, `provider-trust/` only, while a CA is set) | StartOS-side state: `store.json`, holding the generated login password, the configured providers' API keys and the connected local-model services, and the optional `provider-trust/ca.pem`. |
 | `mounts`  | not mounted                                                                  | The read-only `public` volumes of connected vLLM and llama.cpp services, where the package reads each one's API key and served model. Not backed up.                                         |
 
-`main` is mounted over the `opencode` user's home directory, so everything
-OpenCode writes under `/home/opencode` persists across restarts and updates:
+`main` is mounted over the `opencode` user's home directory. The mount maps
+root-owned files to the `opencode` user without changing stored ownership.
+That gives OpenCode the owner permissions on files from older releases,
+backups, and StartOS actions. Everything OpenCode writes under
+`/home/opencode` persists across restarts and updates:
 
 - `~/projects/` — the default folder for projects; created on every start if missing.
 
@@ -144,9 +149,7 @@ normalize or repair it. A hand edit therefore survives:
 reads it from. The package models it so the Configure Model Providers action can
 write provider entries; it is not generated, replaced, or seeded otherwise.
 Comments and trailing commas are accepted, but saving reserializes the file as
-JSON without its comments or formatting. After writing it, the action hands the
-file and its directories to the `opencode` user, so OpenCode can keep writing
-there.
+JSON without its comments or formatting.
 
 ## Dependencies
 
@@ -210,19 +213,10 @@ adds an OpenAI-compatible endpoint the web app's own catalog has no entry for,
 and **Connect Local Models** connects the Ollama, vLLM or llama.cpp service on
 the same server. The package adds no files OpenCode did not already expect of it.
 
-Every start then runs, in order:
-
-1. Container init hands the `main` volume's root to the `opencode` user (a fresh
-   volume is created owned by root).
-2. Two oneshots on the shared subcontainer: `projects-dir` creates
-   `~/projects` as `opencode` if it is missing, and `system-packages` runs
-   `apt-get update` and `apt-get install` as root for the packages
-   **Install System Packages** saved (it does nothing when the list is empty).
-3. The `opencode` daemon, as the `opencode` user, once both oneshots succeed.
-
-Updating from 2.4.1:2 or earlier, and restoring a backup taken on one, runs a
-one-time migration that `chown -R`s the whole `main` volume to `opencode`;
-those releases wrote it as root.
+Every start runs two oneshots in the subcontainer: `projects-dir` creates
+`~/projects` as `opencode` if it is missing, and `system-packages` installs the
+Debian packages as root if **Install System Packages** saved any. The `opencode`
+daemon starts in `~/projects` as `opencode` after both oneshots succeed.
 
 ## Actions
 
@@ -317,7 +311,8 @@ warning, and status gating; what follows is what the metadata cannot express.
   subcontainer with `main` mounted; the service does not restart.
 - **Cost.** Seconds.
 - **Repeat safety.** Repeatable. The form is prefilled from the current git
-  config; an existing key is never replaced.
+  config; an existing key is never replaced. If a passphrase-protected key has
+  no `.pub` file, supply that file before running the action.
 - **Outputs.** The public key, to add to the user's account on their git host.
 
 ### `install-system-packages` — Install System Packages
@@ -329,7 +324,7 @@ warning, and status gating; what follows is what the metadata cannot express.
   the service; the `system-packages` oneshot then installs them on this and every
   later start. Before saving, the action resolves the list with
   `apt-get install --simulate` in a temporary subcontainer and rejects it with
-  apt's error if a package does not exist.
+  apt's error if resolution fails or requires removing an installed package.
 - **Cost.** A restart, and every start takes as long as `apt-get update` plus the
   install. While the list is non-empty, starting needs internet access; if apt
   fails, the oneshot fails and OpenCode does not start.
@@ -442,7 +437,7 @@ startos_managed_env_vars:
   - OPENCODE_KEY_<PROVIDER_ID>
   - NODE_EXTRA_CA_CERTS
   - OPENCODE_CONFIG_CONTENT
-image_env_vars:
+opencode_env_vars:
   - HOME=/home/opencode
   - NPM_CONFIG_PREFIX=/home/opencode/.local
   - PIP_BREAK_SYSTEM_PACKAGES=1

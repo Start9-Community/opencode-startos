@@ -8,7 +8,14 @@ import { storeJson } from './fileModels/store.json'
 import { i18n } from './i18n'
 import { localProviders } from './localModels'
 import { sdk } from './sdk'
-import { homeDir, projectsDir, providerKeyEnvVar, uiPort } from './utils'
+import {
+  aptExec,
+  aptInstallCommand,
+  homeMount,
+  projectsDir,
+  providerKeyEnvVar,
+  uiPort,
+} from './utils'
 
 export const main = sdk.setupMain(async ({ effects }) => {
   const adminPassword = await storeJson
@@ -39,12 +46,7 @@ export const main = sdk.setupMain(async ({ effects }) => {
   const systemPackages =
     (await storeJson.read((s) => s.systemPackages).const(effects)) ?? []
 
-  let mounts = sdk.Mounts.of().mountVolume({
-    volumeId: 'main',
-    subpath: null,
-    mountpoint: homeDir,
-    readonly: false,
-  })
+  let mounts = homeMount
   const pem = await providerCa.read().const(effects)
   const extraCaPath = pem ? providerCaPath : undefined
   if (pem) {
@@ -73,18 +75,9 @@ export const main = sdk.setupMain(async ({ effects }) => {
     })
     .addOneshot('system-packages', {
       subcontainer,
-      exec: {
-        command: systemPackages.length
-          ? [
-              'sh',
-              '-c',
-              'apt-get update && apt-get install -y --no-install-recommends -- "$@"',
-              'sh',
-              ...systemPackages,
-            ]
-          : ['true'],
-        user: 'root',
-      },
+      exec: systemPackages.length
+        ? { ...aptExec, command: aptInstallCommand(systemPackages) }
+        : { command: ['true'] },
       requires: [],
     })
     .addDaemon('opencode', {
@@ -97,6 +90,7 @@ export const main = sdk.setupMain(async ({ effects }) => {
           '--port',
           String(uiPort),
         ]),
+        cwd: projectsDir,
         env: {
           OPENCODE_PASSWORD: adminPassword,
           OPENCODE_DISABLE_AUTOUPDATE: '1',

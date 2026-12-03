@@ -11,9 +11,8 @@ bare clone with no workspace, the full guide is at <https://docs.start9.com/pack
 - **Keep the image on a glibc base with OpenCode's glibc release binary.** The agent
   installs prebuilt wheels, Node modules and toolchains that assume glibc; upstream's
   Alpine image breaks them.
-- **Run OpenCode as the image's `opencode` user (uid 1000, `runUid` in `utils.ts`).**
-  Anything the package writes into `main` from the JS side must go through
-  `giveToRunUser`, or OpenCode loses write access to it.
+- **Use `homeMount` from `startos/utils.ts` for every OpenCode home mount.**
+  The UID and GID mapping must match the image's `opencode` account.
 - **Deliver the password and provider API keys only through the environment.** OpenCode
   reads the password from `OPENCODE_PASSWORD` and each provider key from
   `OPENCODE_KEY_<ID>`; don't write either into a config file.
