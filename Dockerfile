@@ -29,21 +29,18 @@ RUN set -eu; \
 
 COPY --from=uv /uv /uvx /usr/local/bin/
 
-# Releases up to 2.4.1:2 ran as root with this volume at /root; the symlink keeps
-# the absolute paths their sessions and projects recorded resolving.
-RUN useradd --create-home --uid 1000 --shell /bin/bash opencode \
+# /root resolves legacy session paths. It is not the privileged account's home.
+RUN useradd --create-home --user-group --uid 1000 --shell /bin/bash opencode \
+  && install -d -m 0700 /var/lib/opencode-root \
+  && sed -i '/^root:/s|:/root:|:/var/lib/opencode-root:|' /etc/passwd \
   && rm -rf /root \
   && ln -s /home/opencode /root
 
-ENV HOME=/home/opencode \
-  PATH=/home/opencode/.local/bin:/home/opencode/.cargo/bin:/home/opencode/go/bin:/usr/local/sbin:/usr/local/bin:/usr/sbin:/usr/bin:/sbin:/bin \
-  NPM_CONFIG_PREFIX=/home/opencode/.local \
-  PIP_BREAK_SYSTEM_PACKAGES=1 \
-  UV_TOOL_BIN_DIR=/home/opencode/.local/bin
-
 COPY docker/profile.sh /etc/profile.d/opencode.sh
 COPY docker/ssh_config /etc/ssh/ssh_config.d/opencode.conf
+COPY --chmod=755 docker/entrypoint.sh /usr/local/bin/opencode-start
 
+# The projects directory may not exist when setup commands run.
+WORKDIR /
 USER opencode
-WORKDIR /home/opencode/projects
-ENTRYPOINT ["opencode"]
+ENTRYPOINT ["/usr/local/bin/opencode-start"]

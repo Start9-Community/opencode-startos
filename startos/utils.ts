@@ -14,11 +14,17 @@ export const openAiCompatiblePackage =
 export const providerKeyEnvVar = (providerId: string) =>
   `OPENCODE_KEY_${providerId.toUpperCase().replace(/[^A-Z0-9]/g, '_')}`
 
-// The Dockerfile's `opencode` user.
 export const runUser = 'opencode'
 export const runUid = 1000
 export const homeDir = '/home/opencode'
 export const projectsDir = `${homeDir}/projects`
+
+export const homeMount = sdk.Mounts.of().mountVolume({
+  volumeId: 'main',
+  subpath: null,
+  mountpoint: homeDir,
+  readonly: false,
+})
 
 /** Hands a `main` path, and each directory above it, to the run user. */
 export async function giveToRunUser(subpath: string) {
@@ -28,4 +34,25 @@ export async function giveToRunUser(subpath: string) {
     current = path.join(current, part)
     await fs.lchown(current, runUid, runUid)
   }
+}
+
+export const aptExec = {
+  user: 'root',
+  cwd: '/',
+  env: { DEBIAN_FRONTEND: 'noninteractive' },
+}
+
+export function aptInstallCommand(
+  packages: string[],
+  flags: string[] = [],
+): [string, ...string[]] {
+  return [
+    '/bin/sh',
+    '-ec',
+    'apt-get update -q && exec apt-get install -y --no-install-recommends --no-remove "$@"',
+    'apt-install',
+    ...flags,
+    '--',
+    ...packages,
+  ]
 }
