@@ -1,13 +1,9 @@
-import { opencodeJson, opencodeJsonSubpath } from '../fileModels/opencode.json'
+import { readOpencodeJson, withOpencodeJson } from '../fileModels/opencode.json'
 import { storeJson } from '../fileModels/store.json'
 import { i18n } from '../i18n'
 import { localBackendIds } from '../localModels'
 import { sdk } from '../sdk'
-import {
-  giveToRunUser,
-  openAiCompatiblePackage,
-  providerKeyEnvVar,
-} from '../utils'
+import { openAiCompatiblePackage, providerKeyEnvVar } from '../utils'
 
 const { InputSpec, List, Value } = sdk
 
@@ -156,7 +152,7 @@ export const configureProviders = sdk.Action.withInput(
   // prefill: the OpenAI-compatible entries; the action's own key references
   // resolve from the `startos` volume.
   async ({ effects }) => {
-    const config = await opencodeJson.read().once()
+    const config = await readOpencodeJson(effects)
     const providerKeys = await storeJson.read((s) => s.providerKeys).once()
     const defaultModel = defaultModelOf(config?.model) ?? ''
     const [defaultProvider] = defaultModel.split('/')
@@ -212,8 +208,9 @@ export const configureProviders = sdk.Action.withInput(
     const marked = input.providers.find((provider) => provider.isDefault)
     let shownModel: string | undefined
 
-    await opencodeJson.update(effects, async (current) => {
-      const config = current ?? {}
+    await withOpencodeJson(effects, async (file) => {
+      const snapshot = await file.read()
+      const config = snapshot.value ?? {}
       const existing = asRecord(config.providers)
 
       // Only the entries this action owns are rebuilt. Every other entry — one the
@@ -284,20 +281,16 @@ export const configureProviders = sdk.Action.withInput(
       }
       shownModel = defaultModelOf(model)
 
-      await storeJson.update(effects, (current) => ({
-        ...current,
-        providerKeys,
-      }))
-
-      return {
+      await file.replace(snapshot, {
         ...config,
         $schema: configSchema,
         providers,
         model,
-      }
-    })
+      })
 
-    await giveToRunUser(opencodeJsonSubpath)
+      // StartOS serializes action runs for this package.
+      await storeJson.update(effects, (store) => ({ ...store, providerKeys }))
+    })
 
     return {
       version: '1',

@@ -1,5 +1,3 @@
-import * as fs from 'node:fs/promises'
-import * as path from 'node:path'
 import { sdk } from './sdk'
 
 export const uiPort = 4096
@@ -25,16 +23,6 @@ export const homeMount = sdk.Mounts.of().mountVolume({
   mountpoint: homeDir,
   readonly: false,
 })
-
-/** Hands a `main` path, and each directory above it, to the run user. */
-export async function giveToRunUser(subpath: string) {
-  let current = sdk.volumes.main.path
-  await fs.lchown(current, runUid, runUid)
-  for (const part of subpath.split('/').filter(Boolean)) {
-    current = path.join(current, part)
-    await fs.lchown(current, runUid, runUid)
-  }
-}
 
 export const aptExec = {
   user: 'root',

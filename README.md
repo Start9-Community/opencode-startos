@@ -96,9 +96,9 @@ The package declares three volumes.
 | `startos` | `/etc/opencode-trust` (read-only, `provider-trust/` only, while a CA is set) | StartOS-side state: `store.json`, holding the generated login password, the configured providers' API keys and the connected local-model services, and the optional `provider-trust/ca.pem`. |
 | `mounts`  | not mounted                                                                  | The read-only `public` volumes of connected vLLM and llama.cpp services, where the package reads each one's API key and served model. Not backed up.                                         |
 
-`main` is mounted over the `opencode` user's home directory and owned by uid 1000. The package hands the volume root to that user on every start, and to any
-file an action writes there. Everything OpenCode writes under `/home/opencode`
-persists across restarts and updates:
+`main` is mounted over the `opencode` user's home directory. Container init
+hands the volume root to that user. Everything OpenCode writes under
+`/home/opencode` persists across restarts and updates:
 
 - `~/projects/` — the default folder for projects; created on every start if missing.
 
@@ -145,9 +145,10 @@ normalize or repair it. A hand edit therefore survives:
 
 `opencode.json` is OpenCode's own global configuration, at the path OpenCode
 reads it from. The package models it so the Configure Model Providers action can
-write provider entries; it is not generated, replaced, or seeded otherwise.
-Comments and trailing commas are accepted, but saving reserializes the file as
-JSON without its comments or formatting.
+write provider entries; it is not generated or seeded otherwise. The StartOS
+actions that read or save it do so as `opencode` in a temporary subcontainer
+with only the home volume mounted. Comments and trailing commas are accepted,
+but saving reserializes the file as JSON without its comments or formatting.
 
 ## Dependencies
 

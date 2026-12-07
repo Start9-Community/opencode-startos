@@ -38,6 +38,7 @@ RUN useradd --create-home --user-group --uid 1000 --shell /bin/bash opencode \
 
 COPY docker/profile.sh /etc/profile.d/opencode.sh
 COPY docker/ssh_config /etc/ssh/ssh_config.d/opencode.conf
+COPY docker/opencode-config.py /usr/local/lib/opencode-config.py
 COPY --chmod=755 docker/entrypoint.sh /usr/local/bin/opencode-start
 
 # The projects directory may not exist when setup commands run.
