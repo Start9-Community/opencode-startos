@@ -1,4 +1,4 @@
-import { opencodeJson } from '../fileModels/opencode.json'
+import { readOpencodeJson } from '../fileModels/opencode.json'
 import { storeJson } from '../fileModels/store.json'
 import { i18n } from '../i18n'
 import { localBackends } from '../localModels'
@@ -50,7 +50,7 @@ export const connectLocalModels = sdk.Action.withInput(
 
   // execution
   async ({ effects, input }) => {
-    const providers = (await opencodeJson.read((c) => c.providers).once()) ?? {}
+    const providers = (await readOpencodeJson(effects))?.providers ?? {}
     // OpenCode overlays same-ID providers, retaining their models and settings.
     const collision = input.backends.find((id) => Object.hasOwn(providers, id))
     if (collision) {

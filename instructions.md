@@ -38,10 +38,14 @@ StartOS server. You use it from a browser:
    [Using models on this server](#using-models-on-this-server). For any other
    OpenAI-compatible endpoint, run **Configure Model Providers**; see
    [Connecting a model provider](#connecting-a-model-provider).
-5. Back on the home screen, click **Add project** and choose a folder to work in.
-   Pick a folder inside your home directory (`~/…`, shown as `root` when you
-   browse from `/`) — that is where your server keeps data across restarts.
-   Anything outside it is lost when the service restarts.
+5. Start working. Click **+** for a new session — it opens in your **projects**
+   folder — and ask the agent to clone a repository or create a new project
+   there, for example _“Clone https://github.com/you/app and run its tests.”_
+   Once a project folder exists, open it with **Add project** so its sessions are
+   grouped under it. Keep your work inside your home folder (`~`, where
+   **projects** lives); anything outside it is lost when the service restarts.
+6. To push changes, or to clone private repositories over SSH, run **Set Up
+   Git** — see [Git](#git).
 
 ## Using OpenCode
 
@@ -56,6 +60,38 @@ Once signed in, a browser remembers the connection; you can add more projects,
 open past sessions, and change settings from the sidebar. The same address also
 serves the HTTP API under `/api/*`, if you want to drive the server from your own
 scripts.
+
+### Where your files live
+
+Your home folder, `~`, is kept across restarts and updates and is included in
+backups. New sessions start in `~/projects`, and the **Add project** picker opens
+there. OpenCode's built-in terminal (the **Toggle terminal** command in a session)
+opens a shell there too.
+
+### Tools the agent can use
+
+Git, Python 3 (with pip, venv, pipx, and uv), Node.js and npm, a C/C++ compiler
+and make, curl, jq, and ripgrep are built in. The agent can add more on its
+own without any setup, and those stay installed:
+
+- `npm install -g …`, `pip install …`, `uv tool install …`, `pipx install …`
+- language toolchains installed into your home folder, such as rustup or a Go
+  download
+
+The agent cannot install system packages with `apt-get`. When a project needs
+one — a `-dev` library, `ffmpeg`, a database client — run **Install System
+Packages**, add the Debian package names, and save. OpenCode restarts and
+installs them, and does so again on every start, so starting takes longer and
+needs an internet connection while any are listed. Remove a package from the
+list to stop installing it.
+
+### Git
+
+Run **Set Up Git** and enter the name and email your commits should carry. The
+first time, it also creates an SSH key for this server and shows its public key.
+Add that key to your account on your git host — on GitHub, **Settings → SSH and
+GPG keys → New SSH key** — and clone with the SSH address (`git@github.com:you/app.git`).
+Running the action again changes the name or email and shows the same key.
 
 ### Using models on this server
 

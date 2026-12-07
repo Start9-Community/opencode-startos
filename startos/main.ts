@@ -8,7 +8,14 @@ import { storeJson } from './fileModels/store.json'
 import { i18n } from './i18n'
 import { localProviders } from './localModels'
 import { sdk } from './sdk'
-import { providerKeyEnvVar, uiPort } from './utils'
+import {
+  aptExec,
+  aptInstallCommand,
+  homeMount,
+  projectsDir,
+  providerKeyEnvVar,
+  uiPort,
+} from './utils'
 
 export const main = sdk.setupMain(async ({ effects }) => {
   const adminPassword = await storeJson
@@ -36,12 +43,10 @@ export const main = sdk.setupMain(async ({ effects }) => {
     (await storeJson.read((s) => s.localBackends).const(effects)) ?? [],
   )
 
-  let mounts = sdk.Mounts.of().mountVolume({
-    volumeId: 'main',
-    subpath: null,
-    mountpoint: '/root',
-    readonly: false,
-  })
+  const systemPackages =
+    (await storeJson.read((s) => s.systemPackages).const(effects)) ?? []
+
+  let mounts = homeMount
   const pem = await providerCa.read().const(effects)
   const extraCaPath = pem ? providerCaPath : undefined
   if (pem) {
@@ -53,39 +58,57 @@ export const main = sdk.setupMain(async ({ effects }) => {
     })
   }
 
-  return sdk.Daemons.of(effects).addDaemon('opencode', {
-    subcontainer: sdk.SubContainer.of(
-      effects,
-      { imageId: 'opencode' },
-      mounts,
-      'opencode-sub',
-    ),
-    exec: {
-      command: sdk.useEntrypoint([
-        'serve',
-        '--hostname',
-        '0.0.0.0',
-        '--port',
-        String(uiPort),
-      ]),
-      env: {
-        OPENCODE_PASSWORD: adminPassword,
-        OPENCODE_DISABLE_AUTOUPDATE: '1',
-        ...(extraCaPath && { NODE_EXTRA_CA_CERTS: extraCaPath }),
-        ...providerEnv,
-        ...(Object.keys(providers).length > 0 && {
-          OPENCODE_CONFIG_CONTENT: JSON.stringify({ providers }),
-        }),
+  const subcontainer = sdk.SubContainer.of(
+    effects,
+    { imageId: 'opencode' },
+    mounts,
+    'opencode-sub',
+  )
+
+  return sdk.Daemons.of(effects)
+    .addOneshot('projects-dir', {
+      subcontainer,
+      exec: {
+        command: ['mkdir', '-p', projectsDir],
       },
-    },
-    ready: {
-      display: i18n('Web Interface'),
-      fn: () =>
-        sdk.healthCheck.checkPortListening(effects, uiPort, {
-          successMessage: i18n('The web interface is ready'),
-          errorMessage: i18n('The web interface is not ready'),
-        }),
-    },
-    requires: [],
-  })
+      requires: [],
+    })
+    .addOneshot('system-packages', {
+      subcontainer,
+      exec: systemPackages.length
+        ? { ...aptExec, command: aptInstallCommand(systemPackages) }
+        : { command: ['true'] },
+      requires: [],
+    })
+    .addDaemon('opencode', {
+      subcontainer,
+      exec: {
+        command: sdk.useEntrypoint([
+          'serve',
+          '--hostname',
+          '0.0.0.0',
+          '--port',
+          String(uiPort),
+        ]),
+        cwd: projectsDir,
+        env: {
+          OPENCODE_PASSWORD: adminPassword,
+          OPENCODE_DISABLE_AUTOUPDATE: '1',
+          ...(extraCaPath && { NODE_EXTRA_CA_CERTS: extraCaPath }),
+          ...providerEnv,
+          ...(Object.keys(providers).length > 0 && {
+            OPENCODE_CONFIG_CONTENT: JSON.stringify({ providers }),
+          }),
+        },
+      },
+      ready: {
+        display: i18n('Web Interface'),
+        fn: () =>
+          sdk.healthCheck.checkPortListening(effects, uiPort, {
+            successMessage: i18n('The web interface is ready'),
+            errorMessage: i18n('The web interface is not ready'),
+          }),
+      },
+      requires: ['projects-dir', 'system-packages'],
+    })
 })
