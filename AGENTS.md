@@ -6,11 +6,8 @@ Develop it inside a StartOS packaging workspace created by `start-cli s9pk init-
 which provides the packaging guide and agent context one level up. If you're reading this in a
 bare clone with no workspace, the full guide is at <https://docs.start9.com/packaging>.
 
-## This package
+## This repo
 
-- **Keep the image on a glibc base with OpenCode's glibc release binary.** The agent
-  installs prebuilt wheels, Node modules and toolchains that assume glibc; upstream's
-  Alpine image breaks them.
 - **Read and write OpenCode's config as `opencode` inside the app subcontainer.**
   Keep agent-writable paths out of the privileged StartOS runtime. Leave `idmap`
   off the `main` mount: StartOS refuses a non-empty one on `mountVolume`.
